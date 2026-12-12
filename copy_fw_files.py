@@ -1,5 +1,9 @@
 Import("env")
-import os, zipfile, shutil
+import os
+import shutil
+import subprocess
+import tempfile
+import zipfile
 from pathlib import Path
 
 # Get the version number from the build environment.
@@ -20,76 +24,69 @@ community_folder = env.GetProjectOption('custom_community_folder', "")
 
 platform = env.BoardConfig().get("platform", {})
 
-def copy_fw_files (source, target, env):
-    fw_file_name=str(target[0])
+def copy_fw_files(source, target, env):
+    firmware = Path(str(target[0]))
+    community = Path(custom_source_folder) / "Community"
+    staging = Path("_build") / community
 
-    if os.path.exists("./_build/" + custom_source_folder) == False:
-        os.makedirs("./_build/" + custom_source_folder + "/Community/firmware")
-        shutil.copytree(custom_source_folder + "/Community", "./_build/" + custom_source_folder + "/Community", dirs_exist_ok=True)
-        print("Creating /_build folder")
-    
     if platform == "raspberrypi":
-        fw_file_name=fw_file_name[0:-3] + "uf2"
+        firmware = firmware.with_suffix(".uf2")
+    elif platform == "espressif32":
+        merged = merge_bin(env)
+        version = firmware_version.replace(".", "_")
+        board_name = env["PIOENV"]
+        firmware = firmware.with_name(f"{board_name}_merged_{version}.bin")
+        merged.replace(firmware)
 
-    if platform == "espressif32":
-        merge_bin(source, target, env)
-        old_name = fw_file_name[0:-4] + "_merged.bin"
-        fw_file_name = fw_file_name[0:-9]  + "merged_" + firmware_version.replace(".", "_") + ".bin"
-        os.replace(old_name, fw_file_name)
+    shutil.copytree(community, staging, dirs_exist_ok=True)
+    (staging / "firmware").mkdir(parents=True, exist_ok=True)
+    shutil.copy(firmware, staging / "firmware")
 
-    print("Copying community folder")
-    shutil.copy(fw_file_name, "./_build/" + custom_source_folder + "/Community/firmware")
-    original_folder_path = "./_build/" + custom_source_folder + "/Community"
-    zip_file_path = './_dist/' + community_project + '_' + firmware_version + '.zip'
-    new_folder_in_zip = community_folder
-    print("Creating zip file")
-    createZIP(original_folder_path, zip_file_path, new_folder_in_zip)
+    dist = Path("_dist")
+    dist.mkdir(exist_ok=True)
+    archive = dist / f"{community_project}_{firmware_version}.zip"
+    create_zip(community, firmware, archive)
 
-def createZIP(original_folder_path, zip_file_path, new_folder_name):
-    if os.path.exists("./_dist") == False:
-        os.mkdir("./_dist")
-    with zipfile.ZipFile(zip_file_path, 'w') as zipf:
-        for root, dirs, files in os.walk(original_folder_path):
-            for file in files:
-                # Create a new path in the ZIP file
-                new_path = os.path.join(new_folder_name, os.path.relpath(os.path.join(root, file), original_folder_path))
-                # Add the file to the ZIP file
-                zipf.write(os.path.join(root, file), new_path)
 
-APP_BIN = "$BUILD_DIR/${PROGNAME}.bin"
-MERGED_BIN = "$BUILD_DIR/${PROGNAME}_merged.bin"
-BOARD_CONFIG = env.BoardConfig()
+def create_zip(community, firmware, archive):
+    with tempfile.NamedTemporaryFile(dir=archive.parent, delete=False) as temporary:
+        temporary_path = Path(temporary.name)
+    try:
+        with zipfile.ZipFile(temporary_path, "w") as package:
+            for path in sorted(community.rglob("*")):
+                if path.is_file():
+                    package.write(path, Path(community_folder) / path.relative_to(community))
+            package.write(firmware, Path(community_folder) / "firmware" / firmware.name)
+        temporary_path.replace(archive)
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
-def merge_bin(source, target, env):
-    # The list contains all extra images (bootloader, partitions, eboot) and
-    # the final application binary
-    flash_images = env.Flatten(env.get("FLASH_EXTRA_IMAGES", [])) + ["$ESP32_APP_OFFSET", APP_BIN]
 
-    # Run esptool to merge images into a single binary
-    env.Execute(
-        " ".join(
-            [
-                "$PYTHONEXE",
-                "$OBJCOPY",
-                "--chip",
-                BOARD_CONFIG.get("build.mcu", "esp32"),
-                "merge_bin",
-                "--fill-flash-size",
-                BOARD_CONFIG.get("upload.flash_size", "4MB"),
-                "-o",
-                MERGED_BIN,
-            ]
-            + flash_images
-        )
+def merge_bin(env):
+    board = env.BoardConfig()
+    app_bin = "$BUILD_DIR/${PROGNAME}.bin"
+    merged_bin = Path(env.subst("$BUILD_DIR/${PROGNAME}_merged.bin"))
+    flash_images = env.Flatten(env.get("FLASH_EXTRA_IMAGES", [])) + ["$ESP32_APP_OFFSET", app_bin]
+    esptool = Path(env.subst("$OBJCOPY"))
+    if esptool.suffix.lower() == ".py":
+        executable = [env.subst("$PYTHONEXE"), str(esptool)]
+        merge_options = ["merge_bin", "--fill-flash-size"]
+    else:
+        if os.name == "nt" and not esptool.suffix:
+            esptool = esptool.with_suffix(".exe")
+        executable = [str(esptool)]
+        merge_options = ["merge-bin", "--pad-to-size"]
+
+    subprocess.run(
+        executable
+        + ["--chip", board.get("build.mcu", "esp32")]
+        + merge_options
+        + [board.get("upload.flash_size", "4MB"), "-o", str(merged_bin)]
+        + [env.subst(str(image)) for image in flash_images],
+        check=True,
     )
+    return merged_bin
 
-# Patch the upload command to flash the merged binary at address 0x0
-#env.Replace(
-#    UPLOADERFLAGS=[
-#        ]
-#        + ["write_flash", "0x0", MERGED_BIN],
-#    UPLOADCMD='"$PYTHONEXE" "$UPLOADER" $UPLOADERFLAGS',
-#)
 
 env.AddPostAction("$BUILD_DIR/${PROGNAME}.hex", copy_fw_files)
 env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", copy_fw_files)

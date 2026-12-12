@@ -104,32 +104,26 @@ void MFCustomDevice::attach(uint16_t adrPin, uint16_t adrType, uint16_t adrConfi
     }
 
     if (_customType == CUSTOM_HSI_DEVICE) {
-        /* **********************************************************************************
-            Check if the device fits into the device buffer
-        ********************************************************************************** */
-        if (!FitInMemory(sizeof(CC_G5_HSI))) {
-            // Error Message to Connector
+        void* memory = MF_ALLOC_TYPE(CC_G5_HSI, 1);
+        if (!memory) {
             cmdMessenger.sendCmd(kStatus, F("Custom Device does not fit in Memory"));
             return;
         }
 
-        _hsiDevice = new (allocateMemory(sizeof(CC_G5_HSI))) CC_G5_HSI();
+        _hsiDevice = new (memory) CC_G5_HSI();
         _hsiDevice->attach();
         _hsiDevice->begin();
         _initialized = true;
     } else if (_customType == CUSTOM_PFD_DEVICE) {
 
         // Serial.printf("*****Attaching a PFD\n");
-        /* **********************************************************************************
-            Check if the device fits into the device buffer
-        ********************************************************************************** */
-        if (!FitInMemory(sizeof(CC_G5_PFD))) {
-            // Error Message to Connector
+        void* memory = MF_ALLOC_TYPE(CC_G5_PFD, 1);
+        if (!memory) {
             cmdMessenger.sendCmd(kStatus, F("Custom Device does not fit in Memory"));
             return;
         }
 
-        _pfdDevice = new (allocateMemory(sizeof(CC_G5_PFD))) CC_G5_PFD();
+        _pfdDevice = new (memory) CC_G5_PFD();
         _pfdDevice->attach();
         // if your custom device does not need a separate begin() function, delete the following
         // or this function could be called from the custom constructor or attach() function

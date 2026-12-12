@@ -142,11 +142,7 @@ void CC_G5_HSI::begin()
     lcd.init();
     lcd.setBrightness(brightnessGamma(g5Settings.lcdBrightness));
     g5State.lcdBrightness = g5Settings.lcdBrightness;
-#ifdef USE_GUITION_SCREEN
-    lcd.setRotation(3); // Puts the USB jack at the bottom on Guition screen.
-#else
-    lcd.setRotation(0); // Orients the Waveshare screen with FPCB connector at bottom.
-#endif
+    lcd.setRotation(displayRotation);
     lcd.setColorDepth(8);
     lcd.fillScreen(TFT_BACKGROUND_COLOR);
     lcd.setTextColor(TFT_WHITE, TFT_BLACK);
@@ -156,6 +152,7 @@ void CC_G5_HSI::begin()
     // Setup menu structure
 
     hsiMenu.initializeMenu();
+#ifndef USE_WAVESHARE_REV4
     // Configure i2c pins and interrupt
     pinMode(INT_PIN, INPUT_PULLUP);
 
@@ -179,6 +176,7 @@ void CC_G5_HSI::begin()
 
     // Configure interrupt handler with lambda
     attachInterrupt(digitalPinToInterrupt(INT_PIN), []() { g5Hardware.setDataAvailable(); }, FALLING);
+#endif
 
     g5State.forceRedraw = true;
 

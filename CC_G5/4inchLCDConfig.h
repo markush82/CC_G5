@@ -4,14 +4,21 @@
 
 #include <lgfx/v1/platforms/esp32s3/Panel_RGB.hpp>
 #include <lgfx/v1/platforms/esp32s3/Bus_RGB.hpp>
-// #include <driver/i2c.h>
+#ifdef USE_WAVESHARE_REV4
+#include "WaveshareRev4Display.h"
+#endif
 
 class LGFX : public lgfx::LGFX_Device
 {
 public:
 
   lgfx::Bus_RGB      _bus_instance;
+#ifdef USE_WAVESHARE_REV4
+  WaveshareRev4Panel _panel_instance;
+  WaveshareRev4Backlight _backlight;
+#else
   lgfx::Panel_ST7701 _panel_instance;
+#endif
   //lgfx::Touch_GT911  _touch_instance;
   // lgfx::Light_PWM   _light_instance;
 
@@ -65,6 +72,20 @@ public:
       cfg.pin_vsync   = GPIO_NUM_39;
       cfg.pin_hsync   = GPIO_NUM_38;
       cfg.pin_pclk    = GPIO_NUM_41;
+#ifdef USE_WAVESHARE_REV4
+      cfg.freq_write        = 12000000;
+      cfg.hsync_polarity    = 1;
+      cfg.hsync_back_porch  = 50;
+      cfg.hsync_front_porch = 10;
+      cfg.hsync_pulse_width = 8;
+      cfg.vsync_polarity    = 1;
+      cfg.vsync_back_porch  = 20;
+      cfg.vsync_front_porch = 10;
+      cfg.vsync_pulse_width = 8;
+      cfg.pclk_active_neg   = 0;
+      cfg.pclk_idle_high    = 0;
+      cfg.de_idle_high      = 0;
+#else
       cfg.freq_write  = 16*1000*1000;  // CAC 18 causes flicker. try 16MHz
 
       cfg.hsync_polarity    = 0;
@@ -89,6 +110,7 @@ public:
       // cfg.vsync_back_porch  = 20;
       // cfg.pclk_idle_high    = 0;
       // cfg.de_idle_high      = 1;
+#endif
       _bus_instance.config(cfg);
     }
     _panel_instance.setBus(&_bus_instance);
@@ -125,6 +147,19 @@ public:
     // }
     // _panel_instance.light(&_light_instance);
 
+#ifdef USE_WAVESHARE_REV4
+    _panel_instance.light(&_backlight);
+#endif
     setPanel(&_panel_instance);
   }
+#ifdef USE_WAVESHARE_REV4
+protected:
+  bool init_impl(bool use_reset, bool use_clear) override
+  {
+    if (!waveshare_rev4::initController(use_reset)) {
+      log_e("Waveshare Rev4 CH32V003 initialization failed");
+    }
+    return lgfx::LGFX_Device::init_impl(use_reset, use_clear);
+  }
+#endif
 };

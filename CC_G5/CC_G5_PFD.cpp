@@ -179,6 +179,7 @@ void CC_G5_PFD::begin()
     // pinMode(36, INPUT_PULLUP);
     // pinMode(37, INPUT_PULLUP);
 
+#ifndef USE_WAVESHARE_REV4
     // Configure i2c pins
     pinMode(INT_PIN, INPUT_PULLUP);
 
@@ -203,12 +204,9 @@ void CC_G5_PFD::begin()
 
     // Configure interrupt handler with lambda
     attachInterrupt(digitalPinToInterrupt(INT_PIN), []() { g5Hardware.setDataAvailable(); }, FALLING);
-
-#ifdef USE_GUITION_SCREEN
-    lcd.setRotation(3); // Puts the USB jack at the bottom on Guition screen.
-#else
-    lcd.setRotation(0); // Orients the Waveshare screen with FPCB connector at bottom.
 #endif
+
+    lcd.setRotation(displayRotation);
 
     lcd.fillScreen(TFT_BLACK);
 

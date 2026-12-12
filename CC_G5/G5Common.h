@@ -24,13 +24,13 @@
 // #include "Images\PrimaSans32.h" // ORIGINAL
 // #include "Images\PrimaSansMid32.h" // Medium weight
 
-#define USE_GUITION_SCREEN
-
-// Screen configuration selection
-#ifdef USE_GUITION_SCREEN
-#include "4inchLCDConfig_Guition.h"
-#else
+#ifdef USE_WAVESHARE_REV4
 #include "4inchLCDConfig.h"
+constexpr uint8_t displayRotation = 2;
+#else
+#define USE_GUITION_SCREEN
+#include "4inchLCDConfig_Guition.h"
+constexpr uint8_t displayRotation = 3;
 #endif
 
 #define PIf 3.14159f
