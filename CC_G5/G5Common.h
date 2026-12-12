@@ -26,7 +26,7 @@
 
 #ifdef USE_WAVESHARE_REV4
 #include "4inchLCDConfig.h"
-constexpr uint8_t displayRotation = 2;
+constexpr uint8_t displayRotation = 1; // 90 degrees counterclockwise relative to rotation 2.
 #else
 #define USE_GUITION_SCREEN
 #include "4inchLCDConfig_Guition.h"
