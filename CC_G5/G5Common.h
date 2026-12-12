@@ -408,7 +408,7 @@ public:
     void         sendEncoder(String name, int count, bool increase);
     void         sendButton(String name, int pushType = 0);
 
-    void drawLogo()
+    virtual void drawLogo()
     {
         if (Y_OFFSET < 25) return;
         lcd.fillRect(0, 0, lcd.width(), Y_OFFSET - 1, TFT_BLACK);

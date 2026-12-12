@@ -74,8 +74,6 @@ LGFX_Sprite targetAltBox(&attitude); // Useful as it doesn't change often.
 
 LGFX_Sprite apBox(&lcd); // Not part of attitude draw space. Required.
 
-uint8_t *attBuffer; // Buffer for the attitude sprite. This way we can check memory allocation
-
 extern CC_G5_Settings g5Settings;
 
 CC_G5_PFD::CC_G5_PFD()
@@ -214,7 +212,7 @@ void CC_G5_PFD::begin()
     // lcd.setBrightness(255); // This doesn't work :-( I'm not sure if we can turn off the backlight or control brightness.
     lcd.loadFont(PrimaSans18);
 
-    setupSprites();
+    if (!setupSprites()) return;
 
     restoreState();
 
@@ -229,19 +227,17 @@ void CC_G5_PFD::begin()
     _initialised = true;
 }
 
-void CC_G5_PFD::setupSprites()
+bool CC_G5_PFD::setupSprites()
 {
-
-    attBuffer = (uint8_t *)heap_caps_malloc(ATTITUDE_WIDTH * ATTITUDE_HEIGHT * (ATTITUDE_COLOR_BITS / 8), MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-
-    if (attBuffer == nullptr) {
-        Serial.println("Failed to allocate DMA-capable internal SRAM buffer!");
-        while (1) // Intentional hang for critical stop.
-            ;
-    }
-
     attitude.setColorDepth(ATTITUDE_COLOR_BITS);
-    attitude.setBuffer(attBuffer, ATTITUDE_WIDTH, ATTITUDE_HEIGHT);
+#ifdef USE_WAVESHARE_REV4
+    // Keep the larger drawing sprite in PSRAM, alongside the panel framebuffer.
+    attitude.setPsram(true);
+#endif
+    if (!attitude.createSprite(ATTITUDE_WIDTH, ATTITUDE_HEIGHT)) {
+        log_e("Failed to allocate PFD attitude sprite");
+        return false;
+    }
     attitude.fillSprite(TFT_MAIN_TRANSPARENT);
     attitude.loadFont(PrimaSans18);
     attitude.setTextColor(TFT_LIGHTGRAY);
@@ -382,14 +378,12 @@ void CC_G5_PFD::setupSprites()
     apBox.loadFont(PrimaSans16);
     apBox.setTextDatum(BC_DATUM);
 
-    if (apBox.getBuffer() == nullptr) {
-        while (1) {
-            Serial.println("Out of memory.");
-            sleep(5);
-        };
+    if (!apBox.getBuffer()) {
+        log_e("Failed to allocate PFD autopilot bar");
+        return false;
     }
 
-    return;
+    return true;
 }
 
 void CC_G5_PFD::drawMenu()
@@ -801,15 +795,14 @@ void CC_G5_PFD::drawAttitude()
     }
 
     // Draw the bank scale.
-    attitude.setPivot(240, 170);
+    attitude.setPivot(ATTITUDE_X_CENTER, ATTITUDE_Y_CENTER);
     baScale.pushRotated(g5State.bankAngle, TFT_BLACK);
 
     // Draw the static scale pointer at the top center. Use the center of the screen, but offset by the difference in column widths.
-    attitude.drawBitmap(231, 60, BANKANGLEPOINTER_IMG_DATA, BANKANGLEPOINTER_IMG_WIDTH, BANKANGLEPOINTER_IMG_HEIGHT, TFT_WHITE); // 231 is 240 - half the sprite width.
+    attitude.drawBitmap(231, ATTITUDE_Y_CENTER - 110, BANKANGLEPOINTER_IMG_DATA, BANKANGLEPOINTER_IMG_WIDTH, BANKANGLEPOINTER_IMG_HEIGHT, TFT_WHITE); // 231 is 240 - half the sprite width.
 
     // Draw the turn rate indicators if we're above some speed tbd.
     if (g5State.trueAirspeed > 45) {
-        // attitude.setPivot(240,170)
         float stdBa = g5State.trueAirspeed / 10 + 7;
         stdBankIndicator.pushRotated(g5State.bankAngle - stdBa, TFT_BLACK);
         stdBankIndicator.pushRotated(g5State.bankAngle + stdBa, TFT_BLACK);
@@ -1609,7 +1602,8 @@ void CC_G5_PFD::drawBall()
     uint8_t bgG = ((0x9A60 >> 5) & 0x3F) << 2;  // ~0x4C
     uint8_t bgB = (0x9A60 & 0x1F) << 3;         // ~0x00
 
-    int xStart = 140, xEnd = 340, y = 328, taper = 30; // Relative to the 340 px tall attitude sprite! Sub 20px for AP bar.
+    const int xStart = 140, xEnd = 340, y = ATTITUDE_HEIGHT - 12, taper = 30;
+    const int ballGuideY = y - 39;
     for (int x = xStart; x <= xEnd; x++) {
         int alpha = 255;
         if (x < xStart + taper)
@@ -1641,15 +1635,15 @@ void CC_G5_PFD::drawBall()
     attitude.drawFastVLine(176, y + 1, ATTITUDE_HEIGHT, DATA_BOX_OUTLINE_COLOR);
     attitude.drawFastVLine(177, y + 1, ATTITUDE_HEIGHT, TFT_BLACK);
 
-    attitude.fillRect(220, 289, 5, 35, TFT_WHITE);
-    attitude.drawRect(220, 289, 5, 35, TFT_BLACK);
+    attitude.fillRect(220, ballGuideY, 5, 35, TFT_WHITE);
+    attitude.drawRect(220, ballGuideY, 5, 35, TFT_BLACK);
 
-    attitude.fillRect(257, 289, 5, 35, TFT_WHITE);
-    attitude.drawRect(257, 289, 5, 35, TFT_BLACK);
+    attitude.fillRect(257, ballGuideY, 5, 35, TFT_WHITE);
+    attitude.drawRect(257, ballGuideY, 5, 35, TFT_BLACK);
 
     // Draw the ball  The g5State.ballPos goes from -1.0 (far right) to 1.0 (far left)
     int ballXOffset = (int)(g5State.ballPos * BALL_IMG_WIDTH * 1.8f) + 1; // This 1.8 factor can vary by plane. The comanche is backwards!
-    attitude.pushImage(ATTITUDE_X_CENTER - BALL_IMG_WIDTH / 2 + ballXOffset, 293, BALL_IMG_WIDTH, BALL_IMG_HEIGHT, BALL_IMG_DATA, 0xC092);
+    attitude.pushImage(ATTITUDE_X_CENTER - BALL_IMG_WIDTH / 2 + ballXOffset, ballGuideY + 4, BALL_IMG_WIDTH, BALL_IMG_HEIGHT, BALL_IMG_DATA, 0xC092);
 
     return;
 }
@@ -1850,7 +1844,7 @@ void CC_G5_PFD::drawCDIBar()
     const float scaleMax    = 127.0;
     const float scaleMin    = -127.0;
     const float scaleOffset = 0.0; // Distance the scale starts from middle of sprite.
-    const int   y_pos       = 265;
+    const int   y_pos       = ATTITUDE_HEIGHT - 75;
     const int   x_pos       = ATTITUDE_X_CENTER - (HORIZONTALDEVIATIONSCALE_IMG_WIDTH / 2);
 
     // Refill the sprite to overwrite old diamond.
@@ -2122,14 +2116,14 @@ void CC_G5_PFD::drawAp()
     // FIXX move battery to attitude.
     //    drawBattery(&apBox, 0, 0);
 
-    apBox.pushSprite(X_OFFSET, Y_OFFSET);
+    apBox.pushSprite(X_OFFSET, pfdTopOffset);
 }
 
 void CC_G5_PFD::drawMessageIndicator()
 {
     // Only message we're going to indicate is that we've lost connection to MobiFlight.
     if (lastMFUpdate < (millis() - 3000))
-        messageIndicator.pushSprite(&attitude, 125, 294); // Coords from inkscape
+        messageIndicator.pushSprite(&attitude, 125, ATTITUDE_HEIGHT - 46);
 }
 
 void CC_G5_PFD::drawFlightDirector()
@@ -2194,6 +2188,7 @@ void CC_G5_PFD::updateInputValues()
 
 void CC_G5_PFD::update()
 {
+    if (!_initialised) return;
 
     // Update the smoothing values. Needs to run in the update loop, not the set.
 
@@ -2239,7 +2234,7 @@ void CC_G5_PFD::update()
     processMenu();
     brightnessMenu.draw(&attitude); // Draws on attitude sprite!
 
-    attitude.pushSprite(X_OFFSET, Y_OFFSET + AP_BAR_HEIGHT, TFT_MAIN_TRANSPARENT);
+    attitude.pushSprite(X_OFFSET, pfdTopOffset + AP_BAR_HEIGHT, TFT_MAIN_TRANSPARENT);
 
     drawAp();
 

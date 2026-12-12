@@ -23,7 +23,6 @@
 #define SCREEN_W 480
 
 #define ATTITUDE_X_CENTER 240 // Relative to top left of sprite
-#define ATTITUDE_Y_CENTER 170
 
 #define AP_BAR_HEIGHT 20 // Top black bar with green AP "scoreboard"
 // #define TOP_BAR_HEIGHT    40 // This is part of the attitude sprite space.
@@ -31,7 +30,16 @@
 
 #define HEADING_TAPE_HEIGHT 40
 
-#define ATTITUDE_HEIGHT     340 // SCREEN_HEIGHT - AP_BAR_HEIGHT - TOP_BAR_HEIGHT
+#ifdef USE_WAVESHARE_REV4
+constexpr int pfdHeight = 480;
+constexpr int pfdTopOffset = 0;
+#else
+constexpr int pfdHeight = SCREEN_HEIGHT;
+constexpr int pfdTopOffset = Y_OFFSET;
+#endif
+
+constexpr int ATTITUDE_HEIGHT = pfdHeight - AP_BAR_HEIGHT;
+constexpr int ATTITUDE_Y_CENTER = ATTITUDE_HEIGHT / 2;
 #define ATTITUDE_WIDTH      480
 #define ATTITUDE_COLOR_BITS 8
 
@@ -392,7 +400,10 @@ private:
     int altToY(int, int);
     int headingToX(float, float);
 
-    void setupSprites();
+    bool setupSprites();
+#ifdef USE_WAVESHARE_REV4
+    void drawLogo() override {} // Full-height PFD has no upper logo margin.
+#endif
 
     void updateInputValues();
 
